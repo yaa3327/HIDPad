@@ -85,7 +85,7 @@ public class MainActivity extends Activity implements HidController.Listener, Se
 
     private View headerBar, tabBar;
     private View padLandscape;
-    private TextView padFsLand, padBatt;
+    private TextView padFsLand, padBatt, padModeBtn;
     private final TriggerView[] trigViews = new TriggerView[Descriptors.LEN_GAMEPAD];
     private boolean battOn;
     private boolean padFullscreen;
@@ -164,6 +164,7 @@ public class MainActivity extends Activity implements HidController.Listener, Se
         themeMode = prefs.sp.getInt("theme", 0);
         airInvert = prefs.sp.getBoolean("air_invert", false);
         airTilt = prefs.sp.getBoolean("air_tilt", false);
+        PadMode.load(this);
         if (getIntent().hasExtra("theme")) {
             themeMode = getIntent().getIntExtra("theme", themeMode);
             prefs.sp.edit().putInt("theme", themeMode).apply();
@@ -789,6 +790,14 @@ public class MainActivity extends Activity implements HidController.Listener, Se
     private static int getShort(byte[] b, int off) {
         return (b[off] & 0xFF) | ((b[off + 1] & 0xFF) << 8);
     }
+
+    /** X 与 Y 两位对调（PC 模式用来抵消 Linux/SDL 的方向映射） */
+    private static int swapXY(int b) {
+        int x = (b >> 3) & 1;
+        int y = (b >> 4) & 1;
+        if (x == y) return b;
+        return b ^ (1 << 3) ^ (1 << 4);
+    }
     private int padButtons;
     private int lastLoggedBtn = -1;
     private int padHat = 15;
@@ -805,13 +814,17 @@ public class MainActivity extends Activity implements HidController.Listener, Se
         byte[] d;
         synchronized (padState) {
             d = padState.clone();
-            // 扳机只推到底（约 9 成）时才补 L2/R2 键位，中间开度靠 Z/Rz 模拟轴传
+            // 扳机只推到底（约 9 成）时才补 L2/R2 键位，中间开度靠模拟轴传
             int b = padButtons;
             if ((padState[7] & 0xFF) > 230) b |= BTN_LT;
             if ((padState[8] & 0xFF) > 230) b |= BTN_RT;
+            // PC 模式：Linux 的 BTN_X 就是 BTN_NORTH、BTN_Y 就是 BTN_WEST，
+            // SDL 按方向映射会把两者换回来，这里先把 X/Y 位对调抵消掉
+            if (PadMode.isPc()) b = swapXY(b);
             d[0] = (byte) (b & 0xFF);
             d[1] = (byte) ((b >> 8) & 0xFF);
             d[2] = (byte) padHat;
+            // padState[7]/[8] 就是逻辑开度，直接落 Z/Rz 两个字节
         }
         hid.gamepad(d);
     };
@@ -903,6 +916,21 @@ public class MainActivity extends Activity implements HidController.Listener, Se
         LinearLayout.LayoutParams fslp = new LinearLayout.LayoutParams(Ui.dp(this, 92), Ui.dp(this, 34));
         fslp.leftMargin = Ui.dp(this, 8);
         centerTop.addView(padFsLand, fslp);
+
+        // 手柄模式开关：安卓主机 / PC（Linux、浏览器）。两套描述符不同，切完要重连
+        padModeBtn = makePadBtn(PadMode.isPc() ? "PC" : "安卓", 0, Ui.CARD2, 12);
+        padModeBtn.setOnClickListener(vv -> {
+            boolean pc = !PadMode.isPc();
+            PadMode.set(this, pc);
+            padModeBtn.setText(pc ? "PC" : "安卓");
+            padSync();   // 立刻按新模式的字节重发一包，不用重连
+            Toast.makeText(this, pc ? "已切到 PC 模式" : "已切到安卓模式",
+                    Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout.LayoutParams pmlp = new LinearLayout.LayoutParams(
+                Ui.dp(this, 62), Ui.dp(this, 34));
+        pmlp.leftMargin = Ui.dp(this, 8);
+        centerTop.addView(padModeBtn, pmlp);
         top.addView(centerTop, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
                 Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL));
