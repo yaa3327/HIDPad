@@ -85,7 +85,7 @@ public class MainActivity extends Activity implements HidController.Listener, Se
 
     private View headerBar, tabBar;
     private View padLandscape;
-    private TextView padFsLand, padBatt, padModeBtn;
+    private TextView padFsLand, padBatt, padModeBtn, padAbBtn;
     private final TriggerView[] trigViews = new TriggerView[Descriptors.LEN_GAMEPAD];
     private boolean battOn;
     private boolean padFullscreen;
@@ -165,6 +165,7 @@ public class MainActivity extends Activity implements HidController.Listener, Se
         airInvert = prefs.sp.getBoolean("air_invert", false);
         airTilt = prefs.sp.getBoolean("air_tilt", false);
         PadMode.load(this);
+        AbSwap.load(this);
         if (getIntent().hasExtra("theme")) {
             themeMode = getIntent().getIntExtra("theme", themeMode);
             prefs.sp.edit().putInt("theme", themeMode).apply();
@@ -798,6 +799,14 @@ public class MainActivity extends Activity implements HidController.Listener, Se
         if (x == y) return b;
         return b ^ (1 << 3) ^ (1 << 4);
     }
+
+    /** A 与 B 两位对调（Xbox 与 Switch 的 A/B 物理位置相反） */
+    private static int swapAB(int b) {
+        int a = b & 1;
+        int bb = (b >> 1) & 1;
+        if (a == bb) return b;
+        return b ^ 1 ^ (1 << 1);
+    }
     private int padButtons;
     private int lastLoggedBtn = -1;
     private int padHat = 15;
@@ -821,6 +830,7 @@ public class MainActivity extends Activity implements HidController.Listener, Se
             // PC 模式：Linux 的 BTN_X 就是 BTN_NORTH、BTN_Y 就是 BTN_WEST，
             // SDL 按方向映射会把两者换回来，这里先把 X/Y 位对调抵消掉
             if (PadMode.isPc()) b = swapXY(b);
+            if (AbSwap.isOn()) b = swapAB(b);
             d[0] = (byte) (b & 0xFF);
             d[1] = (byte) ((b >> 8) & 0xFF);
             d[2] = (byte) padHat;
@@ -931,6 +941,19 @@ public class MainActivity extends Activity implements HidController.Listener, Se
                 Ui.dp(this, 62), Ui.dp(this, 34));
         pmlp.leftMargin = Ui.dp(this, 8);
         centerTop.addView(padModeBtn, pmlp);
+
+        // A/B 互换开关（Xbox ↔ Switch 丝印相反），只改报文字节，不用重连
+        padAbBtn = makePadBtn("A/B", 0, Ui.CARD2, 12);
+        padAbBtn.setOnClickListener(vv -> {
+            AbSwap.set(this, !AbSwap.isOn());
+            paintAbBtn();
+            padSync();
+        });
+        LinearLayout.LayoutParams ablp = new LinearLayout.LayoutParams(
+                Ui.dp(this, 62), Ui.dp(this, 34));
+        ablp.leftMargin = Ui.dp(this, 8);
+        centerTop.addView(padAbBtn, ablp);
+        paintAbBtn();
         top.addView(centerTop, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
                 Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL));
@@ -1001,15 +1024,15 @@ public class MainActivity extends Activity implements HidController.Listener, Se
                 if (hid != null) hid.wheel(notches);
             }
         });
-        // 触控板只占中间 3/5，上下各留 1/5 空白
+        // 触控板尽量占满中间列，上下各留一点余量
         LinearLayout tpWrap = new LinearLayout(this);
         tpWrap.setOrientation(LinearLayout.VERTICAL);
         tpWrap.addView(new View(this), new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.4f));
         tpWrap.addView(tp, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 3f));
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 4.2f));
         tpWrap.addView(new View(this), new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.4f));
         LinearLayout.LayoutParams tplp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         tplp.bottomMargin = Ui.dp(this, 8);
@@ -1050,10 +1073,10 @@ public class MainActivity extends Activity implements HidController.Listener, Se
         row.addView(ltCol, ltcp);
         row.addView(left, llp);
         LinearLayout.LayoutParams mrlp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.MATCH_PARENT, 2.6f);
+                ViewGroup.LayoutParams.MATCH_PARENT, 2.95f);
         mrlp.topMargin = Ui.dp(this, 6);
-        mrlp.leftMargin = Ui.dp(this, 10);
-        mrlp.rightMargin = Ui.dp(this, 10);
+        mrlp.leftMargin = Ui.dp(this, 8);
+        mrlp.rightMargin = Ui.dp(this, 8);
         row.addView(mid, mrlp);
         LinearLayout.LayoutParams rrlp = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.MATCH_PARENT, 3.2f);
@@ -1243,6 +1266,14 @@ public class MainActivity extends Activity implements HidController.Listener, Se
             c.show(android.view.WindowInsets.Type.systemBars());
         }
     }
+    /** A/B 开关外观：打开时蓝底白字 */
+    private void paintAbBtn() {
+        if (padAbBtn == null) return;
+        boolean on = AbSwap.isOn();
+        padAbBtn.setBackground(Ui.round(on ? Ui.ACCENT : Ui.CARD2, 14, this));
+        padAbBtn.setTextColor(on ? 0xFFFFFFFF : Ui.TEXT);
+    }
+
     private TextView makePadBtn(String label, int bit, int color, float sp) {
         final GradientDrawable off = Ui.round(color, 14, this);
         final GradientDrawable on = Ui.round(Ui.ACCENT, 14, this);
