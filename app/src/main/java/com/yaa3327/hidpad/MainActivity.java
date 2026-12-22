@@ -770,24 +770,47 @@ public class MainActivity extends Activity implements HidController.Listener, Se
 
     // ---------------------------------------------------------------- 手柄页
 
-    private static final int BTN_A = 1, BTN_B = 2, BTN_X = 4, BTN_Y = 8,
-            BTN_LB = 16, BTN_RB = 32, BTN_BACK = 64, BTN_START = 128,
-            BTN_L3 = 256, BTN_R3 = 512, BTN_GUIDE = 1024;
+    // 位序必须与描述符里的按钮 Usage 号一一对应（安卓按 Usage 号映射键值）
+    // 顺序照安卓 BTN_A(304) 起的键码排：1=A 2=B 3=C 4=X 5=Y 6=Z 7=L1 8=R1 9=L2 10=R2
+    // 11=SELECT 12=START 13=MODE 14=THUMBL 15=THUMBR
+    private static final int BTN_A = 1 << 0, BTN_B = 1 << 1, BTN_X = 1 << 3, BTN_Y = 1 << 4,
+            BTN_LB = 1 << 6, BTN_RB = 1 << 7, BTN_LT = 1 << 8, BTN_RT = 1 << 9,
+            BTN_BACK = 1 << 10, BTN_START = 1 << 11, BTN_GUIDE = 1 << 12,
+            BTN_L3 = 1 << 13, BTN_R3 = 1 << 14;
 
     private final byte[] padState = new byte[Descriptors.LEN_GAMEPAD];
+
+    /** 16 位小端写入 */
+    private static void putShort(byte[] b, int off, int v) {
+        b[off] = (byte) (v & 0xFF);
+        b[off + 1] = (byte) ((v >> 8) & 0xFF);
+    }
+
+    private static int getShort(byte[] b, int off) {
+        return (b[off] & 0xFF) | ((b[off + 1] & 0xFF) << 8);
+    }
     private int padButtons;
+    private int lastLoggedBtn = -1;
     private int padHat = 15;
     private boolean padPending;
     private boolean hatUp, hatDown, hatLeft, hatRight;
 
     private final Runnable padTick = () -> {
         padPending = false;
+        if (padButtons != lastLoggedBtn) {
+            lastLoggedBtn = padButtons;
+            android.util.Log.d("HIDPAD", "btn=0x" + Integer.toHexString(padButtons));
+        }
         if (hid == null) return;
         byte[] d;
         synchronized (padState) {
             d = padState.clone();
-            d[0] = (byte) (padButtons & 0xFF);
-            d[1] = (byte) ((padButtons >> 8) & 0xFF);
+            // 扳机只推到底（约 9 成）时才补 L2/R2 键位，中间开度靠 Z/Rz 模拟轴传
+            int b = padButtons;
+            if ((padState[7] & 0xFF) > 230) b |= BTN_LT;
+            if ((padState[8] & 0xFF) > 230) b |= BTN_RT;
+            d[0] = (byte) (b & 0xFF);
+            d[1] = (byte) ((b >> 8) & 0xFF);
             d[2] = (byte) padHat;
         }
         hid.gamepad(d);
@@ -804,15 +827,15 @@ public class MainActivity extends Activity implements HidController.Listener, Se
     /** 复位：摇杆回中、按钮全松、十字键松开 */
     private void padReset() {
         synchronized (padState) {
-            padState[3] = 127;
-            padState[4] = 127;
-            padState[6] = 127;
-            padState[7] = 127;
-            padState[5] = 0;
-            padState[8] = 0;
+            java.util.Arrays.fill(padState, (byte) 0);   // 按钮、扳机先清零
+            // 摇杆是 0..255 无符号，中位 128；不写成 128 主机会把摇杆当成一直压在最小端
+            padState[3] = (byte) 128;
+            padState[4] = (byte) 128;
+            padState[5] = (byte) 128;
+            padState[6] = (byte) 128;
         }
-        if (trigViews[5] != null) trigViews[5].setVal(0);
-        if (trigViews[8] != null) trigViews[8].setVal(0);
+        if (trigViews[0] != null) trigViews[0].setVal(0);
+        if (trigViews[1] != null) trigViews[1].setVal(0);
         padButtons = 0;
         hatUp = hatDown = hatLeft = hatRight = false;
         padHat = 15;
@@ -859,6 +882,10 @@ public class MainActivity extends Activity implements HidController.Listener, Se
         leftTop.setOrientation(LinearLayout.HORIZONTAL);
         TextView lb = makePadBtn("LB", BTN_LB, Ui.CARD, 13);
         leftTop.addView(lb, new LinearLayout.LayoutParams(Ui.dp(this, 92), Ui.dp(this, 34)));
+        TextView l3 = makePadBtn("L3", BTN_L3, Ui.CARD2, 13);
+        LinearLayout.LayoutParams l3lp = new LinearLayout.LayoutParams(Ui.dp(this, 92), Ui.dp(this, 34));
+        l3lp.leftMargin = Ui.dp(this, 8);
+        leftTop.addView(l3, l3lp);
         top.addView(leftTop, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
                 Gravity.START | Gravity.CENTER_VERTICAL));
@@ -883,6 +910,10 @@ public class MainActivity extends Activity implements HidController.Listener, Se
         LinearLayout rightTop = new LinearLayout(this);
         rightTop.setOrientation(LinearLayout.HORIZONTAL);
         TextView rb = makePadBtn("RB", BTN_RB, Ui.CARD, 13);
+        TextView r3 = makePadBtn("R3", BTN_R3, Ui.CARD2, 13);
+        LinearLayout.LayoutParams r3lp = new LinearLayout.LayoutParams(Ui.dp(this, 92), Ui.dp(this, 34));
+        r3lp.rightMargin = Ui.dp(this, 8);
+        rightTop.addView(r3, r3lp);
         rightTop.addView(rb, new LinearLayout.LayoutParams(Ui.dp(this, 92), Ui.dp(this, 34)));
         top.addView(rightTop, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
@@ -899,7 +930,7 @@ public class MainActivity extends Activity implements HidController.Listener, Se
         LinearLayout ltCol = new LinearLayout(this);
         ltCol.setOrientation(LinearLayout.VERTICAL);
         ltCol.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        ltCol.addView(makeTrigBtn("LT", 5, true, true),
+        ltCol.addView(makeTrigBtn("LT", 0, true, true),
                 new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 150)));
         LinearLayout.LayoutParams ltcp = new LinearLayout.LayoutParams(
                 Ui.dp(this, 44), ViewGroup.LayoutParams.MATCH_PARENT);
@@ -907,7 +938,7 @@ public class MainActivity extends Activity implements HidController.Listener, Se
 
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
-        left.addView(centerBlock(new StickView(this, padState, padSink, handler, 3, 4, BTN_L3), stick),
+        left.addView(centerBlock(new StickView(this, padState, padSink, handler, 0, BTN_L3), stick),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         left.addView(centerBlock(buildDpadBlock(dirBtn), cluster),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -956,23 +987,33 @@ public class MainActivity extends Activity implements HidController.Listener, Se
         tplp.bottomMargin = Ui.dp(this, 8);
         mid.addView(tpWrap, tplp);
 
+        // 主页：中间列底部，返回/开始正上方
+        TextView padHome = makePadBtn("主页", BTN_GUIDE, Ui.CARD2, 12);
+        LinearLayout.LayoutParams phlp = new LinearLayout.LayoutParams(
+                Ui.dp(this, 92), Ui.dp(this, 34));
+        phlp.gravity = Gravity.CENTER_HORIZONTAL;
+        phlp.bottomMargin = Ui.dp(this, 6);
+        mid.addView(padHome, phlp);
+
+        // 底部一排只剩：返回 开始，居中
         LinearLayout midBottom = new LinearLayout(this);
         midBottom.setOrientation(LinearLayout.HORIZONTAL);
-        TextView back = makePadBtn("返回", BTN_BACK, Ui.CARD2, 12);
-        TextView start = makePadBtn("开始", BTN_START, Ui.CARD2, 12);
         midBottom.setGravity(Gravity.CENTER_HORIZONTAL);
-        midBottom.addView(back, new LinearLayout.LayoutParams(Ui.dp(this, 92), Ui.dp(this, 34)));
-        LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(Ui.dp(this, 92), Ui.dp(this, 34));
-        stlp.leftMargin = Ui.dp(this, 8);
-        midBottom.addView(start, stlp);
-        mid.addView(midBottom, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 34)));
+        String[] midLabels = {"返回", "开始"};
+        int[] midBits = {BTN_BACK, BTN_START};
+        for (int i = 0; i < midLabels.length; i++) {
+            TextView b = makePadBtn(midLabels[i], midBits[i], Ui.CARD2, 13);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                    Ui.dp(this, 140), Ui.dp(this, 34));
+            if (i > 0) blp.leftMargin = Ui.dp(this, 8);
+            midBottom.addView(b, blp);
+        }
 
         LinearLayout right = new LinearLayout(this);
         right.setOrientation(LinearLayout.VERTICAL);
         right.addView(centerBlock(buildFaceBlock(faceBtn), cluster),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        right.addView(centerBlock(new StickView(this, padState, padSink, handler, 6, 7, BTN_R3), stick),
+        right.addView(centerBlock(new StickView(this, padState, padSink, handler, 1, BTN_R3), stick),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0,
@@ -994,7 +1035,7 @@ public class MainActivity extends Activity implements HidController.Listener, Se
         LinearLayout rtCol = new LinearLayout(this);
         rtCol.setOrientation(LinearLayout.VERTICAL);
         rtCol.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        rtCol.addView(makeTrigBtn("RT", 8, false, true),
+        rtCol.addView(makeTrigBtn("RT", 1, false, true),
                 new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 150)));
         LinearLayout.LayoutParams rtcp = new LinearLayout.LayoutParams(
                 Ui.dp(this, 44), ViewGroup.LayoutParams.MATCH_PARENT);
@@ -1003,6 +1044,14 @@ public class MainActivity extends Activity implements HidController.Listener, Se
 
         v.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // 底部按键行横跨整屏，和顶行 LB/RB 左右对齐
+        LinearLayout.LayoutParams mblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 34));
+        mblp.leftMargin = Ui.dp(this, 90);
+        mblp.rightMargin = Ui.dp(this, 90);
+        mblp.topMargin = Ui.dp(this, 6);
+        v.addView(midBottom, mblp);
 
         // 建好后立刻填一次电量
         Intent bi = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
@@ -1016,17 +1065,24 @@ public class MainActivity extends Activity implements HidController.Listener, Se
     private TriggerView makeTrigBtn(String label, final int idx, final boolean fromLeft, final boolean vertical) {
         TriggerView t = new TriggerView(this, label, fromLeft, vertical);
         trigViews[idx] = t;
+        final int off = 7 + idx;   // 扳机轴在报文里的字节偏移（左 7、右 8）
         t.setOnTouchListener((vv, e) -> {
             int a = e.getActionMasked();
             if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
-                float p = vertical ? e.getY() / Math.max(1f, vv.getHeight())
-                        : e.getX() / Math.max(1f, vv.getWidth());
+                // 条 = 行程：底部为 0，越往上开度越大，手指在哪就是多少
+                float p;
+                if (vertical) {
+                    p = (vv.getHeight() - e.getY()) / Math.max(1f, vv.getHeight());
+                } else {
+                    p = fromLeft ? (vv.getWidth() - e.getX()) / Math.max(1f, vv.getWidth())
+                            : e.getX() / Math.max(1f, vv.getWidth());
+                }
                 if (p < 0f) p = 0f;
                 if (p > 1f) p = 1f;
-                if (!vertical && !fromLeft) p = 1f - p;
-                int nv = Math.round(p * 255f);
-                padState[idx] = (byte) nv;
-                t.setVal(nv);
+                synchronized (padState) {
+                    padState[off] = (byte) Math.round(p * 255f);
+                }
+                t.setVal(Math.round(p * 255f));
                 padSync();
             } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
                 releaseTrig(idx);
@@ -1036,23 +1092,29 @@ public class MainActivity extends Activity implements HidController.Listener, Se
         return t;
     }
 
-
     /** 松手：从当前开度快速回落，肉眼能看到退程 */
     private void releaseTrig(final int idx) {
-        int v = padState[idx] & 0xFF;
+        final int off = 7 + idx;
+        int v;
+        synchronized (padState) {
+            v = padState[off] & 0xFF;
+        }
         if (v <= 0) {
-            padState[idx] = 0;
+            synchronized (padState) {
+                padState[off] = 0;
+            }
             if (trigViews[idx] != null) trigViews[idx].setVal(0);
             padSync();
             return;
         }
-        int nv = Math.max(0, v - 35);
-        padState[idx] = (byte) nv;
+        int nv = Math.max(0, v - 40);
+        synchronized (padState) {
+            padState[off] = (byte) nv;
+        }
         if (trigViews[idx] != null) trigViews[idx].setVal(nv);
         padSync();
         handler.postDelayed(() -> releaseTrig(idx), 16);
     }
-
     /** 扳机条：圆角胶囊，按住时从一侧填满，文字带百分比开度 */
     /** 固定尺寸方块在格子里居中 */
     private FrameLayout centerBlock(View child, int sizeDp) {

@@ -46,7 +46,7 @@ class TriggerView extends View {
         if (val > 0) {
             int save = c.save();
             if (vertical) {
-                c.clipRect(0, 0, w, h * val / 255f);
+                c.clipRect(0, h * (1f - val / 255f), w, h);   // 从底部往上填充
             } else {
                 float fw = w * val / 255f;
                 c.clipRect(fromLeft ? 0 : w - fw, 0, fromLeft ? fw : w, h);

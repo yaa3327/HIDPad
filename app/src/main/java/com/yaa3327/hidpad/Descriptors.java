@@ -16,7 +16,7 @@ public final class Descriptors {
     public static final int LEN_MOUSE = 4;
     public static final int LEN_KEYBOARD = 8;
     public static final int LEN_CONSUMER = 2;
-    /** 手柄一包：2 字节按钮 + 1 字节十字键 + 6 轴（左X 左Y LT 右X 右Y RT） */
+    /** 手柄一包：2 按钮 + 1 十字键 + 4 个 16 位摇杆轴 + 2 个 16 位扳机轴 = 15 字节 */
     public static final int LEN_GAMEPAD = 9;
 
     private Descriptors() {}
@@ -107,18 +107,25 @@ public final class Descriptors {
             0x09, 0x05,             // Usage (Game Pad)
             0xA1, 0x01,             // Collection (Application)
             0x85, ID_GAMEPAD,       //   Report ID (4)
-            // 11 个按钮：A B X Y LB RB Back Start L3 R3 Guide
+            // 16 个按钮，顺序按 Android 的 Button 页语义（1=A 2=B 3=C 4=X 5=Y 6=Z
+            // 7=L1 8=R1 9=L2 10=R2 11=SELECT 12=START 13=MODE 14=THUMBL 15=THUMBR）。
+            // 这里声明满 16 位（正好两个整字节，不带补齐位）：先是 1-8 一段，
+            // 再是 9-16 一段，避免主机对「15 位 + 1 位补齐」这种非整字节段解析出错
             0x05, 0x09,             //   Usage Page (Button)
             0x19, 0x01,             //   Usage Minimum (1)
-            0x29, 0x0B,             //   Usage Maximum (11)
+            0x29, 0x08,             //   Usage Maximum (8)
             0x15, 0x00,             //   Logical Minimum (0)
             0x25, 0x01,             //   Logical Maximum (1)
             0x75, 0x01,             //   Report Size (1)
-            0x95, 0x0B,             //   Report Count (11)
-            0x81, 0x02,             //   Input (Data,Var,Abs)
-            0x95, 0x01,             //   Report Count (1)
-            0x75, 0x05,             //   Report Size (5)
-            0x81, 0x03,             //   Input (Const) 补齐 16 位
+            0x95, 0x08,             //   Report Count (8)
+            0x81, 0x02,             //   Input (Data,Var,Abs) 第 1 字节：按钮 1-8
+            0x19, 0x09,             //   Usage Minimum (9)
+            0x29, 0x10,             //   Usage Maximum (16)
+            0x15, 0x00,             //   Logical Minimum (0)
+            0x25, 0x01,             //   Logical Maximum (1)
+            0x75, 0x01,             //   Report Size (1)
+            0x95, 0x08,             //   Report Count (8)
+            0x81, 0x02,             //   Input (Data,Var,Abs) 第 2 字节：按钮 9-16
             // 十字键（Hat switch，0-7，15=松开）
             0x05, 0x01,             //   Usage Page (Generic Desktop)
             0x09, 0x39,             //   Usage (Hat switch)
@@ -134,16 +141,27 @@ public final class Descriptors {
             0x95, 0x01,             //   Report Count (1)
             0x75, 0x04,             //   Report Size (4)
             0x81, 0x03,             //   Input (Const) 补齐 8 位
-            // 四个轴：左摇杆 X/Y，右摇杆 Z/Rz
+            // 六个轴，照安卓标准手柄剖面排：左摇杆 X/Y、右摇杆 Rx/Ry，
+            // 扳机用 Brake/Gas（不是 Z/Rz）。安卓的 kl 里右摇杆就是 Rx/Ry，
+            // Z/Rz 会落到 AXIS_Z/AXIS_RZ 被当成右摇杆，扳机必须走 BRAKE/GAS
+            // 才会被映射成 AXIS_LTRIGGER/AXIS_RTRIGGER。全部 8 位无符号 0..255，
+            // 摇杆中位 128，扳机 0 为松开
             0x05, 0x01,             //   Usage Page (Generic Desktop)
-            0x09, 0x30,             //   Usage (X)
-            0x09, 0x31,             //   Usage (Y)
-            0x09, 0x32,             //   Usage (Z)
-            0x09, 0x35,             //   Usage (Rz)
+            0x09, 0x30,             //   Usage (X)   左摇杆横
+            0x09, 0x31,             //   Usage (Y)   左摇杆纵
+            0x09, 0x33,             //   Usage (Rx)  右摇杆横
+            0x09, 0x34,             //   Usage (Ry)  右摇杆纵
             0x15, 0x00,             //   Logical Minimum (0)
-            0x26, 0xFF, 0x00,       //   Logical Maximum (255)
+            0x25, 0xFF,             //   Logical Maximum (255)
             0x75, 0x08,             //   Report Size (8)
             0x95, 0x04,             //   Report Count (4)
+            0x81, 0x02,             //   Input (Data,Var,Abs)
+            0x09, 0xC4,             //   Usage (Brake) 左扳机 LT
+            0x09, 0xC5,             //   Usage (Gas)   右扳机 RT
+            0x15, 0x00,             //   Logical Minimum (0)
+            0x25, 0xFF,             //   Logical Maximum (255)
+            0x75, 0x08,             //   Report Size (8)
+            0x95, 0x02,             //   Report Count (2)
             0x81, 0x02,             //   Input (Data,Var,Abs)
             0xC0                    // End Collection
     };
